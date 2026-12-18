@@ -37,6 +37,9 @@ dependencies:
   shared_preferences: ^2.5.6
   sqflite: ^2.3.0             # Tambahan untuk Local Database SQLite
   path: ^1.8.3                # Pendukung direktori path SQLite
+  firebase_auth: ^5.7.0
+  timezone: ^0.10.1
+  workmanager: ^0.10.10
 
 dev_dependencies:
   flutter_test:
