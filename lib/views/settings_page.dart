@@ -4,7 +4,8 @@ import 'package:flutter/material.dart';
 import '../services/auth_service.dart';
 import 'login_page.dart';
 import '../services/theme_service.dart';
-
+import '../notification_helper.dart';
+import '../database_helper.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -18,8 +19,60 @@ class _SettingsPageState extends State<SettingsPage> {
 
   bool _notificationEnabled = true;
 
+  @override
+  void initState() {
+    super.initState();
+    _loadNotificationPreference();
+  }
+
+  Future<void> _loadNotificationPreference() async {
+    final enabled = await NotificationHelper.isEnabled;
+    if (mounted) setState(() => _notificationEnabled = enabled);
+  }
+
+  Future<void> _setNotificationPreference(bool enabled) async {
+    try {
+      if (enabled) {
+      final granted = await NotificationHelper.requestPermission();
+      if (!granted) {
+        _showMessage('Izin notifikasi belum diberikan. Aktifkan melalui pengaturan perangkat.');
+        return;
+      }
+      await NotificationHelper.requestExactAlarmPermission();
+      await NotificationHelper.setEnabled(true);
+      final uid = AuthService().currentUser?.uid;
+      if (uid != null) {
+        final rows = await DatabaseHelper.instance.getActivities(uid);
+        for (final row in rows) {
+          if ((row['is_active'] ?? 0) == 1) continue;
+          final id = row['id'] as int;
+          final dateParts = (row['date'] as String).split(',');
+          if (dateParts.length < 2) continue;
+          final parts = dateParts[1].trim().split(RegExp(r'\s+'));
+          if (parts.length != 3) continue;
+          const months = {'Januari':1,'Februari':2,'Maret':3,'April':4,'Mei':5,'Juni':6,'Juli':7,'Agustus':8,'September':9,'Oktober':10,'November':11,'Desember':12};
+          final month = months[parts[1]];
+          if (month == null) continue;
+          final time = (row['time'] as String).split(' ').first.split(':');
+          if (time.length != 2) continue;
+          final scheduled = DateTime(int.parse(parts[2]), month, int.parse(parts[0]), int.parse(time[0]), int.parse(time[1]));
+          if (scheduled.isAfter(DateTime.now())) {
+            await NotificationHelper.scheduleNotification(id: id, title: 'Pengingat Agenda', body: '${row['title']} akan dimulai sekarang.', scheduledDate: scheduled);
+          }
+        }
+      }
+      } else {
+        await NotificationHelper.setEnabled(false);
+      }
+      if (mounted) setState(() => _notificationEnabled = enabled);
+      _showMessage(enabled ? 'Pengingat agenda diaktifkan.' : 'Pengingat agenda dinonaktifkan.');
+    } catch (e) {
+      _showMessage('Pengaturan notifikasi gagal diperbarui: $e');
+    }
+  }
+
   static const Color primary = Color(0xFF4F46E5);
-  static const Color background = Color(0xFFF8FAFC);
+  Color get background => Theme.of(context).colorScheme.surface;
 
   String get userName {
     final user = _authService.currentUser;
@@ -193,7 +246,7 @@ class _SettingsPageState extends State<SettingsPage> {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(15),
       ),
       child: ListTile(
@@ -339,22 +392,9 @@ class _SettingsPageState extends State<SettingsPage> {
             trailing: Switch(
               value: _notificationEnabled,
               activeThumbColor: primary,
-              onChanged: (value) {
-                setState(() {
-                  _notificationEnabled = value;
-                });
-
-                _showMessage(
-                  'Pengaturan notifikasi akan dihubungkan '
-                  'dengan fitur pengingat.',
-                );
-              },
+              onChanged: _setNotificationPreference,
             ),
-            onTap: () {
-              setState(() {
-                _notificationEnabled = !_notificationEnabled;
-              });
-            },
+            onTap: () => _setNotificationPreference(!_notificationEnabled),
           ),
 
 _buildMenu(
